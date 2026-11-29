@@ -29,7 +29,7 @@
       "minzoom": 6,
       "metadata": {
         "flyoff:slot": "below-anchor",
-        "flyoff:about": "The land colour (flyoff.json's background) over the world map's fills and lines. No antialiasing, so the rectangles it is made of leave no seams."
+        "flyoff:about": "The land colour (flyoff.json's background) over the world map's fills and lines; the merge sets it to the world's land colour, so the dark theme gets its dark land. No antialiasing, so the rectangles it is made of leave no seams."
       },
       "paint": {"fill-color": "#f3f0e8", "fill-antialias": false}
     },

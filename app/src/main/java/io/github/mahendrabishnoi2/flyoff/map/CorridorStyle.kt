@@ -18,6 +18,9 @@ const val CORRIDOR_SOURCE = "corridor"
 /** The GeoJSON source that holds [corridorMaskGeoJson] in the merged style. */
 const val CORRIDOR_MASK_SOURCE = "corridor-mask"
 
+/** The layer that hides the world map under the corridor: [corridorMaskGeoJson], in the world's land colour. */
+const val CORRIDOR_MASK_LAYER = "corridor-mask"
+
 /** The corridor source's lowest zoom (corridor.json); the mask is made of the corridor's tiles at this zoom. */
 const val CORRIDOR_MIN_ZOOM = 6
 
@@ -77,7 +80,8 @@ fun corridorMaskGeoJson(tiles: Collection<MapTile>): String {
  * Adds corridor.json's two sources, with the corridor's tile URL template set to [tilesUrl] (the
  * exact template its tiles were downloaded with, as MapLibre's offline database keys tiles by URL)
  * and its maxzoom to [maxZoom] (the highest zoom downloaded), and the mask source's data set to
- * [maskGeoJson] (see [corridorMaskGeoJson]). The layers whose `flyoff:slot` is `below-anchor` go
+ * [maskGeoJson] (see [corridorMaskGeoJson]), and the mask layer's colour to [world]'s land
+ * (background) colour, so a light or dark world gets a matching mask. The layers whose `flyoff:slot` is `below-anchor` go
  * directly below the anchor layer named in corridor.json's metadata ([ROUTE_BELOW_LAYER], the
  * world's lowest label layer), the `above-anchor` ones directly above it, each in file order.
  * The route and track lines that [addRouteLayers] then adds below the anchor end up above the
@@ -97,6 +101,10 @@ fun mergeCorridorStyle(world: String, corridor: String, tilesUrl: String, maxZoo
         val slot = layer.optJSONObject("metadata")?.optString(SLOT)
         require(slot == BELOW_ANCHOR || slot == ABOVE_ANCHOR) { "corridor layer ${layer.getString("id")} has no $SLOT" }
     }
+    // The mask hides the world map with the world's own land colour, light or dark, so the
+    // strip's edge never shows as a band of another colour.
+    val land = worldLayers.single { it.getString("type") == "background" }.getJSONObject("paint").get("background-color")
+    corridorLayers.single { it.getString("id") == CORRIDOR_MASK_LAYER }.getJSONObject("paint").put("fill-color", land)
     fun slot(name: String) = corridorLayers.filter { it.getJSONObject("metadata").getString(SLOT) == name }
     val merged = worldLayers.subList(0, at) + slot(BELOW_ANCHOR) + worldLayers[at] + slot(ABOVE_ANCHOR) +
         worldLayers.subList(at + 1, worldLayers.size)
