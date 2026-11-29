@@ -35,3 +35,17 @@ fun darkStyle(style: String, dark: String): String {
     return out.toString()
 }
 
+/**
+ * The style a map shows. [json] is the style to load (the dark world, or the world merged with a
+ * downloaded corridor, light or dark), or null for the bundled light [STYLE_URI]; [dark] picks
+ * the colours of what Flyoff draws on it ([RouteColors]); [corridor] says it shows a corridor.
+ */
+data class MapStyle(val json: String?, val dark: Boolean, val corridor: Boolean) {
+    // The JSON can be large: a short description, not the whole style, in logs and crash reports.
+    override fun toString() = "MapStyle(dark=$dark, corridor=$corridor, json=${json?.length ?: 0} chars)"
+
+    companion object {
+        /** The bundled light world map. */
+        val LIGHT = MapStyle(json = null, dark = false, corridor = false)
+    }
+}

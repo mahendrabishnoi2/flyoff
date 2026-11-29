@@ -79,9 +79,10 @@ private const val WORLD_SIZE_DP = 512.0
  * @param onLoadFailed called with MapLibre's message if the bundled style can't be loaded.
  * @param track the recorded flown track, longitudes unwrapped; drawn again only when it changes.
  * @param trackHead the live fix the track's last point joins up to, or null.
- * @param styleJson the style to show instead of the bundled [STYLE_URI]: the world merged with a
- *   downloaded corridor ([mergeCorridorStyle]), or null for the bundled style alone. A change
- *   loads the new style; the route, track and dot are drawn again on it.
+ * @param style the style to show: the bundled light [STYLE_URI], the dark world ([darkStyle]), or
+ *   the world merged with a downloaded corridor ([mergeCorridorStyle]), light or dark. A change
+ *   (a corridor downloaded, or the theme switched) loads the new style; the camera stays, and the
+ *   route, track and dot are drawn again on it, in the style's light or dark [RouteColors].
  * @param maxZoom how far the user may zoom in: [MAX_ZOOM], or more with a detailed corridor.
  * @param onCorridorShown called after each style load with whether it shows the corridor
  *   (true as soon as a corridor style starts loading), and with false when the map goes away.
@@ -103,7 +104,7 @@ fun MapLibreMap(
     onLoadFailed: (String) -> Unit,
     track: List<LatLon>,
     trackHead: LatLon?,
-    styleJson: String?,
+    style: MapStyle,
     maxZoom: Double,
     onCorridorShown: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -192,25 +193,25 @@ fun MapLibreMap(
         nativeMap?.setMaxZoomPreference(maxZoom)
     }
 
-    // The style, loaded again whenever it changes (a corridor downloaded, or a download starting).
-    LaunchedEffect(nativeMap, styleJson) {
+    // The style, loaded again whenever it changes (a corridor downloaded, a download starting, or
+    // the theme switched). Every change goes through here, so the route is always drawn again.
+    LaunchedEffect(nativeMap, style) {
         val map = nativeMap ?: return@LaunchedEffect
-        val corridor = styleJson != null
         // Before loading starts: a corridor style may ask for tiles at once.
-        if (corridor) currentOnCorridorShown(true)
+        if (style.corridor) currentOnCorridorShown(true)
         loadedStyle = null
-        val builder = if (styleJson != null) Style.Builder().fromJson(styleJson) else Style.Builder().fromUri(STYLE_URI)
-        map.setStyle(builder) { style ->
+        val builder = style.json?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URI)
+        map.setStyle(builder) { loaded ->
             // Before the location component, so the dot is drawn above the route.
-            addRouteLayers(style)
+            addRouteLayers(loaded, if (style.dark) RouteColors.DARK else RouteColors.LIGHT)
             val component = map.locationComponent
             // The component follows later style changes itself.
             if (!component.isLocationComponentActivated) {
-                activateLocationComponent(context, component, style) { currentOnFollowingChange(false) }
+                activateLocationComponent(context, component, loaded) { currentOnFollowingChange(false) }
                 dotStyles = DotStyles(component.locationComponentOptions)
             }
-            loadedStyle = style
-            currentOnCorridorShown(corridor)
+            loadedStyle = loaded
+            currentOnCorridorShown(style.corridor)
         }
     }
 
@@ -229,10 +230,10 @@ fun MapLibreMap(
 
     // One effect sets the dot and camera from the current inputs, so nothing
     // depends on effect order. Each step only changes what differs.
-    LaunchedEffect(loadedStyle, showLocation, location, estimated, following) {
+    LaunchedEffect(loadedStyle, style.dark, showLocation, location, estimated, following) {
         val map = nativeMap ?: return@LaunchedEffect
         val styles = dotStyles ?: return@LaunchedEffect
-        if (loadedStyle != null) syncLocation(map, showLocation, location, estimated, styles) { currentFollowing }
+        if (loadedStyle != null) syncLocation(map, showLocation, location, estimated, style.dark, styles) { currentFollowing }
     }
 
     LaunchedEffect(loadedStyle, track) {
@@ -299,6 +300,7 @@ private fun syncLocation(
     showLocation: Boolean,
     location: Location?,
     estimated: Boolean,
+    dark: Boolean,
     styles: DotStyles,
     following: () -> Boolean,
 ) {
@@ -307,9 +309,10 @@ private fun syncLocation(
     val visible = showLocation && location != null
     if (component.isLocationComponentEnabled != visible) component.isLocationComponentEnabled = visible
     if (!visible) return
-    if (styles.estimatedShown != estimated) {
-        component.applyStyle(if (estimated) styles.estimated else styles.live)
-        styles.estimatedShown = estimated
+    val look = DotLook(estimated, dark)
+    if (styles.shown != look) {
+        component.applyStyle(styles.options(look))
+        styles.shown = look
     }
 
     val arrowNow = component.renderMode == RenderMode.GPS
@@ -326,9 +329,13 @@ private fun syncLocation(
     }
 }
 
+/** Which of [DotStyles]' looks the dot has. */
+private data class DotLook(val estimated: Boolean, val dark: Boolean)
+
 /**
- * The dot's two looks. MapLibre's own stale state can't mark an estimate: every
- * `forceLocationUpdate` resets its stale timer, and the estimate is fed in every second.
+ * The dot's looks: live or estimated, on the light or the dark map. MapLibre's own stale state
+ * can't mark an estimate: every `forceLocationUpdate` resets its stale timer, and the estimate
+ * is fed in every second.
  *
  * The estimate uses its own grey drawables (#a1b0c0, a blue-grey that reads as "not live" next
  * to MapLibre's blue #4a90e2; CI looks for both) and no accuracy circle. It must not tint
@@ -336,15 +343,34 @@ private fun syncLocation(
  * without `mutate()`, so the grey sticks to the cached copy and the live dot stays grey after
  * the GPS is back, until that cache entry is garbage-collected.
  */
-private class DotStyles(val live: LocationComponentOptions) {
-    val estimated: LocationComponentOptions = live.toBuilder()
+private class DotStyles(private val live: LocationComponentOptions) {
+    private val estimated: LocationComponentOptions = live.toBuilder()
         .foregroundDrawable(R.drawable.dot_estimated)
         .gpsDrawable(R.drawable.dot_estimated_puck)
         .bearingDrawable(R.drawable.dot_estimated_bearing)
         .accuracyAlpha(0f)
         .build()
-    var estimatedShown = false
+
+    /**
+     * On the dark map the live dot keeps MapLibre's drawables (its blue and white read well on
+     * dark); only the accuracy circle, MapLibre's blue at 15 %, is made stronger, as it would
+     * fade into the dark land. The estimate's grey drawables are light enough as they are.
+     */
+    private val liveDark: LocationComponentOptions = live.toBuilder()
+        .accuracyAlpha(DARK_ACCURACY_ALPHA)
+        .build()
+
+    /** The look the component was last given; it starts with [live]. */
+    var shown = DotLook(estimated = false, dark = false)
+
+    fun options(look: DotLook): LocationComponentOptions = when {
+        look.estimated -> estimated
+        look.dark -> liveDark
+        else -> live
+    }
 }
+
+private const val DARK_ACCURACY_ALPHA = 0.3f
 
 /**
  * Sets up the dot without MapLibre's own location engine: positions come from

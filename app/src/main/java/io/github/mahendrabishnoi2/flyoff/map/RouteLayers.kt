@@ -60,27 +60,38 @@ private const val TRACK_HEAD_SOURCE = "flyoff-track-head"
 private const val TRACK_LAYER = "flyoff-track-line"
 private const val TRACK_HEAD_LAYER = "flyoff-track-head-line"
 
-// A magenta that stands apart from the style's beige land, blue water and purple-grey borders.
-private const val ROUTE_COLOR = "#c2185b"
-private const val LABEL_COLOR = "#7a0f3a"
-private const val WHITE = "#ffffff"
+/**
+ * The colours of what Flyoff draws over the map style: the route line and its end dots, the
+ * airport codes with their halo, and the flown track.
+ */
+data class RouteColors(val route: String, val label: String, val halo: String, val dotStroke: String, val track: String) {
+    companion object {
+        /**
+         * On the light map: a magenta route that stands apart from the beige land, blue water and
+         * purple-grey borders, and a strong blue track, unlike the route, the pale blue water
+         * (#a9cbe3) and the borders.
+         */
+        val LIGHT = RouteColors(route = "#c2185b", label = "#7a0f3a", halo = "#ffffff", dotStroke = "#ffffff", track = "#1565c0")
+
+        /**
+         * On the dark map: the same hues, lighter, so they keep their contrast on the dark land and
+         * water (DarkStyleTest); dark halos instead of white ones, which would glare. The route stays
+         * within CI's route colour check (route_span.py: #c2185b, 40 per channel).
+         */
+        val DARK = RouteColors(route = "#e8306f", label = "#f8a5c2", halo = "#1b222b", dotStroke = "#e6e9ee", track = "#5aa0f0")
+    }
+}
 
 /**
- * The flown track: a strong blue, unlike the magenta route, the pale blue water (#a9cbe3) and the
- * purple-grey borders.
+ * Adds the (empty) route sources and layers in [colors]. Call it once per style load, before the
+ * location component is activated, so the GPS dot is drawn above the route and its end markers.
  */
-const val TRACK_COLOR = "#1565c0"
-
-/**
- * Adds the (empty) route sources and layers. Call it once per style load, before the location
- * component is activated, so the GPS dot is drawn above the route and its end markers.
- */
-fun addRouteLayers(style: Style) {
+fun addRouteLayers(style: Style, colors: RouteColors) {
     style.addSource(GeoJsonSource(ROUTE_SOURCE))
     style.addSource(GeoJsonSource(AIRPORT_SOURCE))
 
     val line = LineLayer(ROUTE_LAYER, ROUTE_SOURCE).withProperties(
-        lineColor(ROUTE_COLOR),
+        lineColor(colors.route),
         lineWidth(3f),
         lineCap(Property.LINE_CAP_ROUND),
         lineJoin(Property.LINE_JOIN_ROUND),
@@ -95,7 +106,7 @@ fun addRouteLayers(style: Style) {
         addBelowLabels(
             style,
             LineLayer(id, source).withProperties(
-                lineColor(TRACK_COLOR),
+                lineColor(colors.track),
                 lineWidth(3.5f),
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
@@ -108,8 +119,8 @@ fun addRouteLayers(style: Style) {
     style.addLayer(
         CircleLayer(AIRPORT_DOT_LAYER, AIRPORT_SOURCE).withProperties(
             circleRadius(5f),
-            circleColor(ROUTE_COLOR),
-            circleStrokeColor(WHITE),
+            circleColor(colors.route),
+            circleStrokeColor(colors.dotStroke),
             circleStrokeWidth(2f),
         ),
     )
@@ -118,8 +129,8 @@ fun addRouteLayers(style: Style) {
             textField(Expression.get(IATA_PROPERTY)),
             textFont(arrayOf(AIRPORT_LABEL_FONT)),
             textSize(14f),
-            textColor(LABEL_COLOR),
-            textHaloColor(WHITE),
+            textColor(colors.label),
+            textHaloColor(colors.halo),
             textHaloWidth(1.5f),
             textAnchor(Property.TEXT_ANCHOR_TOP),
             textOffset(arrayOf(0f, 0.6f)),

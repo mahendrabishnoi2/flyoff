@@ -195,6 +195,19 @@ class DarkStyleTest {
         }
     }
 
+    @Test
+    fun `the route, track and airport labels stand out on the dark map`() {
+        val land = rgb(land(darkWorld))
+        val water = rgb(paint(darkWorld, "water").getString("fill-color"))
+        val colours = RouteColors.DARK
+        for (ground in listOf(land, water)) {
+            assertTrue("route", contrast(rgb(colours.route), ground) >= 3.0)
+            assertTrue("track", contrast(rgb(colours.track), ground) >= 3.0)
+            assertTrue("airport label", contrast(rgb(colours.label), ground) >= 4.5)
+        }
+        assertTrue("the label halo is dark", luminance(rgb(colours.halo)) < 0.05)
+    }
+
     // ---- Helpers ----
 
     /** [style] with each paint value replaced by null, so only the paint keys are compared. */
