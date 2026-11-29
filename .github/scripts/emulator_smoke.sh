@@ -88,17 +88,40 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; echo "screenshot $1: $(pytho
 
 # Dump the UI to OUT/<name>.xml. uiautomator gives up ("could not get idle
 # state") while the screen keeps changing, so retry, and never read an old dump.
+# Another app's "isn't responding" dialog is answered with Wait and the dump
+# taken again (see system_anr below).
 ui() {
   local i
   for i in 1 2 3 4 5; do
     adb shell rm -f /sdcard/ui.xml
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
     if adb shell cat /sdcard/ui.xml > "$OUT/$1.xml" 2> /dev/null && grep -q "<hierarchy" "$OUT/$1.xml"; then
+      if system_anr "$1"; then
+        sleep 2
+        continue
+      fi
       return 0
     fi
     sleep 1
   done
   fail "could not dump the UI ($1)"
+}
+
+# On a freshly booted emulator a system app can stop responding ("Pixel
+# Launcher isn't responding", CI runs 45977757393 and 46226922080), and its
+# dialog covers Flyoff. If dump $1 shows such a dialog for an app other than
+# Flyoff, keep a copy of the dump, tap its Wait button and return 0. Flyoff's
+# own dialog is left on screen, so the check that follows fails.
+system_anr() {
+  local xml="$OUT/$1.xml" app xy
+  grep -q 'resource-id="android:id/aerr_wait"' "$xml" || return 1
+  app=$(grep -o "text=\"[^\"]* isn't responding\"" "$xml" | head -1 | sed -e 's/^text="//' -e "s/ isn't responding\"\$//")
+  [ -n "$app" ] && [ "$app" != "Flyoff" ] || return 1
+  cp "$xml" "$OUT/$1-system-anr.xml"
+  echo "answered Wait to '$app isn't responding' ($1)"
+  xy=$(grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="[^"]*"' "$xml" | grep -o 'bounds="[^"]*"' | tr -c '0-9\n' ' ')
+  read -r x1 y1 x2 y2 <<< "$xy"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }
 
 expect_text() { grep -q "$2" "$OUT/$1.xml" || fail "'$2' not on screen ($1)"; }
