@@ -1086,9 +1086,12 @@ check_theme() {
   [ "$px" -ge 1000 ] || fail "the downloaded corridor isn't drawn in the $theme theme ($px pixels; $name.png)"
   dot_colour "$name" live
 }
-# The flight's route map is downloaded. Fresh fixes about 20 km north-east of the
-# origin (off the route, and off the airport where the zoom taps go), and tracking on.
-read -r dot_lon dot_lat < <(python3 -I -c 'import sys; print(float(sys.argv[1]) + 0.25, float(sys.argv[2]) + 0.15)' "$from_lon" "$from_lat")
+# The flight's route map is downloaded. Fresh fixes about 17 km south of the origin,
+# and tracking on. Zooming in at the origin leaves it near the top left corner with
+# the route to CDG running down to the right, so the dot is on screen, clear of the
+# route and of the airport where the zoom taps go (north-east of the origin it was
+# off the top of the screen: CI run 46222581387).
+read -r dot_lon dot_lat < <(python3 -I -c 'import sys; print(float(sys.argv[1]) + 0.02, float(sys.argv[2]) - 0.15)' "$from_lon" "$from_lat")
 for i in 1 2 3; do adb emu geo fix "$dot_lon" "$dot_lat" 10000 8 450; sleep 1; done
 wait_for 37-ready "^GPS ready" 15
 adb emu geo fix "$dot_lon" "$dot_lat" 10000 8 450
