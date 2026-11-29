@@ -69,6 +69,7 @@ import io.github.mahendrabishnoi2.flyoff.map.MAX_ZOOM
 import io.github.mahendrabishnoi2.flyoff.map.MapInsets
 import io.github.mahendrabishnoi2.flyoff.map.MapLibreMap
 import io.github.mahendrabishnoi2.flyoff.map.MapRoute
+import io.github.mahendrabishnoi2.flyoff.ui.theme.LocalDarkTheme
 import io.github.mahendrabishnoi2.flyoff.tracking.FlightLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -322,7 +323,7 @@ private fun SummaryMap(record: FlightRecord) {
         onLoadFailed = {},
         track = track,
         trackHead = null,
-        styleJson = null,
+        style = rememberWorldStyle(LocalDarkTheme.current),
         maxZoom = MAX_ZOOM,
         onCorridorShown = {},
         fitPoints = fit,

@@ -28,5 +28,6 @@ local.properties
 # Python bytecode
 __pycache__/
 
-# Corridor preview screenshots: drawn from live OpenFreeMap tiles; attach them to the PR instead
+# Corridor and theme preview screenshots: drawn from live OpenFreeMap tiles; attach them to the PR instead
 tools/basemap/preview/screenshots/corridor/
+tools/basemap/preview/screenshots/dark/

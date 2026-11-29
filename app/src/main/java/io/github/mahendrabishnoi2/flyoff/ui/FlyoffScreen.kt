@@ -102,6 +102,7 @@ import io.github.mahendrabishnoi2.flyoff.tracking.TrackedFlight
 import io.github.mahendrabishnoi2.flyoff.tracking.Tracker
 import io.github.mahendrabishnoi2.flyoff.tracking.TrackingError
 import io.github.mahendrabishnoi2.flyoff.tracking.estimatedPositionLine
+import io.github.mahendrabishnoi2.flyoff.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -138,7 +139,9 @@ fun FlyoffScreen() {
     val routePlan = rememberCorridorPlan(plan, DownloadKind.ROUTE)
     val routeReady = flightMaps?.isReady(DownloadKind.ROUTE) == true
     val detailedPlan = rememberCorridorPlan(plan, DownloadKind.DETAILED, enabled = routeReady)
-    val corridor = rememberCorridorStyle(flightMaps, downloading = routeMaps.running != null)
+    val dark = LocalDarkTheme.current
+    val corridor = rememberCorridorStyle(flightMaps, downloading = routeMaps.running != null, dark = dark)
+    val worldStyle = rememberWorldStyle(dark)
 
     // The flight simulator. It belongs to one flight, and is ignored for any other.
     var simulation by rememberSaveable(stateSaver = SimulationStateSaver) { mutableStateOf<SimulationState?>(null) }
@@ -311,7 +314,7 @@ fun FlyoffScreen() {
             onLoadFailed = { mapError = it },
             track = trackLine,
             trackHead = trackHead,
-            styleJson = corridor?.styleJson,
+            style = corridor?.style ?: worldStyle,
             maxZoom = if (corridor != null && corridor.maxZoom > MAX_ZOOM) MAX_CORRIDOR_ZOOM else MAX_ZOOM,
             onCorridorShown = RouteMaps::setCorridorShown,
             modifier = Modifier.fillMaxSize(),

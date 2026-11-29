@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The map theme setting (ui/MoreMenu.kt). -->
+<resources>
+    <string name="map_theme">Map theme</string>
+    <string name="map_theme_system">System</string>
+    <string name="map_theme_system_detail">Follows the phone\'s dark mode</string>
+    <string name="map_theme_light">Light</string>
+    <string name="map_theme_dark">Dark</string>
+    <string name="map_theme_dark_detail">Easy on the eyes in a dark cabin</string>
+</resources>

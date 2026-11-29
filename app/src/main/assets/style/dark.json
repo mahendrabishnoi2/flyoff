@@ -1,0 +1,47 @@
+{
+  "metadata": {
+    "flyoff:about": "The dark \"cockpit\" map theme: paint values that replace flyoff.json's and corridor.json's, by layer id (map/DarkStyle.kt). Only paint properties the light layer already has, so the dark map reads no other tile layers or fields. corridor-mask has no entry: the merge gives it the world's land colour.",
+    "flyoff:palette": "Land #252d37 (dark blue-grey, not black), water #121d2a, borders #6b7889, labels #aab3be to #d0d6de on dark halos #1b222b."
+  },
+  "layers": {
+    "land": {"background-color": "#252d37"},
+    "ice": {"fill-color": "#3b4553"},
+    "water": {"fill-color": "#121d2a"},
+    "river": {"line-color": "#1a2a3b"},
+    "boundary-state": {"line-color": "#4a5566"},
+    "boundary-country-disputed": {"line-color": "#6b7889"},
+    "boundary-country": {"line-color": "#6b7889"},
+    "label-water": {
+      "text-color": "#8eaacb",
+      "text-halo-color": "rgba(18, 29, 42, 0.6)"
+    },
+    "city-dot-minor": {"circle-color": "#8e98a5", "circle-stroke-color": "#1b222b"},
+    "city-dot": {"circle-color": "#aab3be", "circle-stroke-color": "#1b222b"},
+    "label-city-minor": {"text-color": "#b4bdc8", "text-halo-color": "#1b222b"},
+    "label-city": {"text-color": "#d0d6de", "text-halo-color": "#1b222b"},
+    "label-country": {"text-color": "#c2b9cc", "text-halo-color": "#1b222b"},
+    "label-continent": {"text-color": "#b3abbf", "text-halo-color": "#1b222b"},
+
+    "corridor-residential": {"fill-color": "#2e3641"},
+    "corridor-wood": {"fill-color": "#243327"},
+    "corridor-national-park": {"fill-color": "#2f4a33"},
+    "corridor-ice": {"fill-color": "#3b4553"},
+    "corridor-water": {"fill-color": "#121d2a"},
+    "corridor-river": {"line-color": "#1a2a3b"},
+    "corridor-road-primary": {"line-color": "#434b58"},
+    "corridor-road-trunk": {"line-color": "#5c5243"},
+    "corridor-road-motorway": {"line-color": "#7a6145"},
+    "corridor-boundary-state": {"line-color": "#4a5566"},
+    "corridor-boundary-country-disputed": {"line-color": "#6b7889"},
+    "corridor-boundary-country": {"line-color": "#6b7889"},
+    "corridor-label-lake": {
+      "text-color": "#8eaacb",
+      "text-halo-color": "rgba(18, 29, 42, 0.7)"
+    },
+    "corridor-label-place": {
+      "text-color": ["match", ["get", "class"], "city", "#ccd3db", "town", "#bcc4ce", "#aab3be"],
+      "text-halo-color": "#1b222b"
+    },
+    "corridor-airport-label": {"text-color": "#c2b9cc", "text-halo-color": "#1b222b"}
+  }
+}

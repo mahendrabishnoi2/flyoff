@@ -6,6 +6,10 @@
   Corridor mode (render.js --corridor) adds &corridor=1&maxzoom=8 to draw
   style/corridor.json over the world map, merged as the app does, or
   &corridor=0 for the same view without it; both draw the route line.
+  Theme mode (render.js --dark) adds &theme=light or &theme=dark: dark applies
+  style/dark.json's paint values to both styles, as the app's darkStyle() does,
+  and draws the route in the app's dark colours. &route=1 draws the route on the
+  world map alone; &extras=1 adds a flown track and the live and estimated dots.
   GL JS is a stand-in for MapLibre Native here: close, but not proof.
 -->
 <html lang="en">
@@ -36,6 +40,25 @@
 
   const json = (url) => fetch(url).then((r) => r.json());
   const corridorMode = q.has('corridor');
+  const dark = q.get('theme') === 'dark';
+  const needsData = corridorMode || q.has('route');
+
+  /** dark.json's paint values over a light style's, as DarkStyle.kt's darkStyle() does. */
+  function applyDark(style, overrides) {
+    for (const layer of style.layers) {
+      const values = overrides.layers[layer.id];
+      if (!values) continue;
+      for (const [key, value] of Object.entries(values)) {
+        if (!(layer.paint && key in layer.paint)) throw new Error(`dark.json sets ${key} on ${layer.id}, which has no such paint property`);
+        layer.paint[key] = value;
+      }
+    }
+  }
+
+  // RouteLayers.kt's RouteColors.LIGHT and .DARK.
+  const ROUTE_COLOURS = dark
+    ? { route: '#e8306f', label: '#f8a5c2', halo: '#1b222b', dotStroke: '#e6e9ee', track: '#5aa0f0' }
+    : { route: '#c2185b', label: '#7a0f3a', halo: '#ffffff', dotStroke: '#ffffff', track: '#1565c0' };
 
   /**
    * corridor.json merged into flyoff.json the way the app does it: its two
@@ -51,6 +74,9 @@
     style.layers.splice(at, 1, ...slot('below-anchor'), style.layers[at], ...slot('above-anchor'));
     style.sources.corridor = { ...corridor.sources.corridor, tiles: [data.tiles], maxzoom };
     style.sources['corridor-mask'] = { ...corridor.sources['corridor-mask'], data: data.mask };
+    // The mask takes the world's land colour, light or dark (CorridorStyle.kt).
+    const land = style.layers.find((l) => l.type === 'background').paint['background-color'];
+    style.layers.find((l) => l.id === 'corridor-mask').paint['fill-color'] = land;
   }
 
   /** The route as RouteLayers.kt draws it: the line under the labels, the end markers on top. */
@@ -58,17 +84,44 @@
     const ends = [[data.route[0], 'LHR'], [data.route[data.route.length - 1], 'JFK']];
     map.addSource('flyoff-route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: data.route } } });
     map.addSource('flyoff-airports', { type: 'geojson', data: { type: 'FeatureCollection', features: ends.map(([p, iata]) => ({ type: 'Feature', properties: { iata }, geometry: { type: 'Point', coordinates: p } })) } });
-    map.addLayer({ id: 'flyoff-route-line', type: 'line', source: 'flyoff-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#c2185b', 'line-width': 3 } }, 'label-water');
-    map.addLayer({ id: 'flyoff-airport-dot', type: 'circle', source: 'flyoff-airports', paint: { 'circle-radius': 5, 'circle-color': '#c2185b', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
-    map.addLayer({ id: 'flyoff-airport-label', type: 'symbol', source: 'flyoff-airports', layout: { 'text-field': ['get', 'iata'], 'text-font': ['Noto Sans Medium'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-allow-overlap': true }, paint: { 'text-color': '#7a0f3a', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
+    const c = ROUTE_COLOURS;
+    map.addLayer({ id: 'flyoff-route-line', type: 'line', source: 'flyoff-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.route, 'line-width': 3 } }, 'label-water');
+    if (q.has('extras')) addExtras(map, data, c);
+    map.addLayer({ id: 'flyoff-airport-dot', type: 'circle', source: 'flyoff-airports', paint: { 'circle-radius': 5, 'circle-color': c.route, 'circle-stroke-color': c.dotStroke, 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'flyoff-airport-label', type: 'symbol', source: 'flyoff-airports', layout: { 'text-field': ['get', 'iata'], 'text-font': ['Noto Sans Medium'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 0.6], 'text-allow-overlap': true }, paint: { 'text-color': c.label, 'text-halo-color': c.halo, 'text-halo-width': 1.5 } });
+  }
+
+  /**
+   * A flown track beside the route's first stretch, ending at a live GPS dot with its accuracy
+   * circle, and an estimated (grey) dot further on: rough stand-ins for MapLibre Native's location
+   * component (#4a90e2 on white, accuracy at 15 %, 30 % on the dark map) and Flyoff's grey dot.
+   */
+  function addExtras(map, data, c) {
+    const n = data.route.length;
+    const track = data.route.slice(0, Math.round(n * 0.06) + 1).map(([lng, lat]) => [lng, lat + 0.04]);
+    const live = track[track.length - 1];
+    const estimated = data.route[Math.round(n * 0.09)];
+    map.addSource('flyoff-track', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track } } });
+    map.addLayer({ id: 'flyoff-track-line', type: 'line', source: 'flyoff-track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.track, 'line-width': 3.5 } }, 'label-water');
+    const point = (p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
+    map.addSource('flyoff-dots', { type: 'geojson', data: { type: 'FeatureCollection', features: [point(live)] } });
+    map.addSource('flyoff-estimated', { type: 'geojson', data: point(estimated) });
+    map.addLayer({ id: 'accuracy', type: 'circle', source: 'flyoff-dots', paint: { 'circle-radius': 40, 'circle-color': '#4a90e2', 'circle-opacity': dark ? 0.3 : 0.15, 'circle-stroke-color': '#4a90e2', 'circle-stroke-width': 1, 'circle-stroke-opacity': 0.5 } });
+    map.addLayer({ id: 'dot', type: 'circle', source: 'flyoff-dots', paint: { 'circle-radius': 7, 'circle-color': '#4a90e2', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+    map.addLayer({ id: 'dot-estimated', type: 'circle', source: 'flyoff-estimated', paint: { 'circle-radius': 7, 'circle-color': '#a1b0c0' } });
   }
 
   Promise.all([
     json(assets + 'style/flyoff.json'),
     corridorMode ? json(assets + 'style/corridor.json') : null,
-    corridorMode ? json('/corridor-data.json') : null,
+    needsData ? json('/corridor-data.json') : null,
+    dark ? json(assets + 'style/dark.json') : null,
   ])
-    .then(([style, corridor, data]) => {
+    .then(([style, corridor, data, overrides]) => {
+      if (overrides) {
+        applyDark(style, overrides);
+        if (corridor) applyDark(corridor, overrides);
+      }
       for (const src of Object.values(style.sources)) {
         if (src.url) src.url = src.url.replace('pmtiles://asset://', 'pmtiles://' + assets);
       }
@@ -89,7 +142,7 @@
         if (/^https:\/\/tiles\.openfreemap\.org\/.* \(0\)$/.test(`${e.error?.url} (${e.error?.status})`)) return;
         window.previewErrors.push(String(e.error?.message ?? e.error ?? e));
       });
-      map.once('load', () => { if (corridorMode) addRoute(map, data); });
+      map.once('load', () => { if (needsData) addRoute(map, data); });
       map.once('idle', () => { window.previewReady = true; });
       window.map = map;
     })

@@ -23,7 +23,7 @@ Background research: [data sources and licensing](research/data-sources-validati
 | 3 | Reliable tracking | 🧪 Merged; verified in the cloud and on the CI emulator; [phone test](testing/m3-phone-test.md) pending |
 | 4 | Route map download | 🧪 Code-complete; verified in the cloud and on the CI emulator; [phone test](testing/m4-phone-test.md) pending |
 | 5 | Flight-number suggestion | 🧪 Code-complete; verified in the cloud and on the CI emulator; [phone test](testing/m5-phone-test.md) pending |
-| 6 | Extras | 🧪 Flight log, summary and GPX/KML export code-complete; verified in the cloud and on the CI emulator; [phone test](testing/m6-phone-test.md) pending. “What’s below me” and the dark theme planned |
+| 6 | Extras | 🧪 Flight log, summary and GPX/KML export, and the dark map theme, code-complete; verified in the cloud and on the CI emulator; [phone test](testing/m6-phone-test.md) pending. “What’s below me” planned |
 | – | Later | Ideas |
 
 ---
@@ -110,7 +110,7 @@ Background research: [data sources and licensing](research/data-sources-validati
 - A summary screen after landing. 🧪 Code-complete (`flight/FlightSummary`).
 - GPX/KML track export (no free Android app has this). 🧪 Code-complete (`flight/TrackExport`).
 - "What's below me": the nearest city or region and the country, offline. Planned (a later PR).
-- Dark "cockpit" map theme. Planned (a later PR).
+- Dark "cockpit" map theme. 🧪 Code-complete (`assets/style/dark.json`, `map/DarkStyle`, `ui/theme/ThemeChoice`).
 
 **Done when (flight log, summary and export):**
 - Every tracked flight is kept after it ends, whether stopped, landed or interrupted and resumed, with its route, start and end times, distance flown and decimated track. ✅ Each flight is one gzipped text file in `filesDir/flights` (about 11–12 kB per flight-hour, measured in `FlightLogStoreTest` and on the CI emulator), copied from `track.log` whenever tracking ends, so a flight in progress during an upgrade is kept too. The log stays out of cloud backup.
@@ -119,6 +119,13 @@ Background research: [data sources and licensing](research/data-sources-validati
 - The summary opens when tracking ends (the plane landed and slowed below 50 km/h near the destination, or the user tapped Stop) and from History. It shows the route, the track on the offline map, distance flown against the great-circle distance, duration, max altitude, max ground speed, average speed and the time on an estimated position. ✅
 - GPX 1.1 and KML 2.2 export through Android's file picker (`ACTION_CREATE_DOCUMENT`): track points with UTC time and elevation, and the origin and destination as waypoints or placemarks. Exports hold recorded GPS fixes only, never dead-reckoned positions. ✅ Writers unit-tested (parsed back as XML); KML uses `gx:Track` for per-point times.
 - No network use anywhere in this work. ✅
+
+**Done when (dark map theme):**
+- A dark map style for the bundled world map (zoom 0–5) and the downloaded route detail (corridor.json, zoom 6–9), including the corridor mask, which matches the dark land so the strip's edge doesn't show as a light band. ✅ One source of truth: `assets/style/dark.json` holds dark paint values by layer id, applied to flyoff.json and corridor.json at runtime by `darkStyle()` (unit-tested); the corridor merge now gives the mask the world's land colour, light or dark. It may only replace paint properties a layer already has, so the dark map reads the same tile layers and fields and the bundled basemap needs no rebuild (`DarkStyleTest`, `tools/basemap/test_dark_style.py` with the build's own `style_usage`). A test fails if a coloured layer in either style has no dark value.
+- Readable in a dark cabin: a dark blue-grey background (#252d37, not black), darker navy water (#121d2a), muted borders and labels on dark halos, no large bright areas (every fill's luminance under 0.07, tested). ✅ Measured in headless renders (`render.js --dark`): the main labels (country, city, airport code, ocean) have at least 4.5:1 contrast as rendered, and the dark map gives off less than a twentieth of the light map's light (mean luminance 0.022–0.036 against 0.64–0.83 in the same views). The route, airport markers, track, live and estimated dots and the accuracy circle stay visible: the route and labels use lighter dark-theme colours (`RouteColors.DARK`), and the live dot's accuracy circle is stronger on the dark map.
+- A theme setting, "Map theme: System / Light / Dark", in the ⋮ More options menu. ✅ Stored in SharedPreferences (default System, following the phone's dark mode); the Material colour scheme and the system bar icons follow the same choice; it applies to the main map and the summary map (History has no map).
+- Switching keeps everything: the camera, route, flight card, tracking, the downloaded corridor and the dot. ✅ A switch loads the new style through the same path as a corridor appearing (the route is drawn again on every loaded style, e1ef9f1); tracking runs in its service and isn't touched. Checked on the CI emulator (run 46224464361): Dark and System (with `cmd uimode night yes/no`) while tracking over a downloaded route map, with the map's mean luminance 0.049 dark against 0.799 light, the route at the same place, the corridor detail and the live dot drawn, and the track's points still counting up.
+- No network, and almost no size. ✅ The dark style is made on the phone from bundled files; arm64-v8a grew by 19,792 bytes (22,657,118 to 22,676,910).
 
 ## Before the first public release
 
