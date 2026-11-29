@@ -22,6 +22,11 @@
 # files pulled from the emulator pass export_check.py; tracking ends on its own
 # when the plane lands and slows down; History lists the flights, newest first,
 # and deleting them all leaves its empty state.
+# Then the dark map theme, while tracking over the downloaded route map: More
+# options -> Map theme -> Dark makes the map dark (mean luminance) with the
+# route, the corridor's detail and the live dot still drawn where they were, and
+# tracking going on; System follows `cmd uimode night yes/no`; and the summary
+# of the flight is dark too.
 # Last, the credits screen: More options opens it, it lists OpenStreetMap,
 # OurAirports and VRS, a licence text opens from the assets, it scrolls to its
 # end, and it uses no network.
@@ -1031,6 +1036,132 @@ FLYOFF_LOG_PID=
 adb shell input keyevent KEYCODE_BACK
 wait_for 25-back "^Change$" 10
 no_crash "flight log"
+
+echo "== Dark map theme, while tracking $ROUTE_FROM to $ROUTE_TO"
+# "luminance route left right" of screenshot $1 above y $2 (map_stats.py): how
+# light the map is, and the route's pixels and leftmost and rightmost x.
+map_stats() { python3 -I "$SCRIPTS/map_stats.py" "$OUT/$1.png" "$2" | sed -E 's/[a-z]+=//g'; }
+# Exit 0 when "$1 $2 $3" holds for two numbers, with $2 "<" or ">".
+holds() { python3 -I -c 'import sys; a, op, b = float(sys.argv[1]), sys.argv[2], float(sys.argv[3]); sys.exit(0 if (a < b if op == "<" else a > b) else 1)' "$1" "$2" "$3"; }
+# How many tracking notifications for this flight are posted.
+flight_notifications() {
+  adb shell dumpsys notification --noredact > "$OUT/$1.txt"
+  python3 -I "$SCRIPTS/tracking_dumps.py" notification "$OUT/$1.txt" "$PKG" flight_tracking "Tracking $ROUTE_FROM .{1,8} $ROUTE_TO" ||
+    fail "not a notification dump ($1.txt)"
+}
+# Pick $2 ("^System", "^Light" or "^Dark") in More options -> Map theme; $1 names the step.
+pick_theme() {
+  ui "$1-main"
+  tap "$1-main" "^More options$"
+  wait_for "$1-menu" "^Map theme$" 10
+  tap "$1-menu" "^Map theme$"
+  wait_for "$1-dialog" "$2" 10
+  expect "$1-dialog" "^System"
+  expect "$1-dialog" "^Light"
+  expect "$1-dialog" "^Dark"
+  tap "$1-dialog" "$2"
+  wait_gone "$1-picked" "^Map theme$" 10
+  sleep 5 # the style loads again, with its tiles and labels
+}
+# Check screenshot $1 (map above y $2): dark ($3 = dark) or light, with the route
+# where it was in the light screenshot (the camera stayed), the downloaded
+# corridor's detail in that theme's colours, and the live dot.
+check_theme() {
+  local name="$1" top="$2" theme="$3" lum route left right px
+  read -r lum route left right <<< "$(map_stats "$name" "$top")"
+  if [ "$theme" = dark ]; then
+    px=$(python3 -I "$SCRIPTS/corridor_pixels.py" --dark "$OUT/$name.png" "$top")
+  else
+    px=$(corridor_pixels "$name" "$top")
+  fi
+  echo "$name: $theme, mean luminance $lum, route $route pixels from x $left to $right, $px corridor pixels"
+  if [ "$theme" = dark ]; then
+    holds "$lum" "<" 0.08 || fail "the map isn't dark (mean luminance $lum; $name.png)"
+  else
+    holds "$lum" ">" 0.4 || fail "the map isn't light (mean luminance $lum; $name.png)"
+  fi
+  [ "$route" -ge 200 ] || fail "the route isn't drawn ($route pixels; $name.png)"
+  [ $(( left > light_left ? left - light_left : light_left - left )) -le 12 ] && [ $(( right > light_right ? right - light_right : light_right - right )) -le 12 ] ||
+    fail "the route moved: x $light_left-$light_right before, $left-$right now, so the camera didn't stay ($name.png)"
+  [ "$px" -ge 1000 ] || fail "the downloaded corridor isn't drawn in the $theme theme ($px pixels; $name.png)"
+  dot_colour "$name" live
+}
+# The flight's route map is downloaded. Fresh fixes about 20 km north-east of the
+# origin (off the route, and off the airport where the zoom taps go), and tracking on.
+read -r dot_lon dot_lat < <(python3 -I -c 'import sys; print(float(sys.argv[1]) + 0.25, float(sys.argv[2]) + 0.15)' "$from_lon" "$from_lat")
+for i in 1 2 3; do adb emu geo fix "$dot_lon" "$dot_lat" 10000 8 450; sleep 1; done
+wait_for 37-ready "^GPS ready" 15
+adb emu geo fix "$dot_lon" "$dot_lat" 10000 8 450
+tap 37-ready "^Start tracking$"
+wait_for 37-tracking "^Recording track · " 15
+wait_state dumpsys-37-services service_state foreground-location 10
+zoom_to_origin 37-light-z8
+ui 37-light-z8
+top=$(panel_top 37-light-z8)
+read -r light_lum light_route light_left light_right <<< "$(map_stats 37-light-z8 "$top")"
+check_theme 37-light-z8 "$top" light
+points=$(read_number 37-light-z8 "^Recording track · ([0-9,]+) points?$")
+
+pick_theme 37-to-dark "^Dark"
+ui 37-dark-z8
+shot 37-dark-z8
+no_crash "dark theme"
+expect 37-dark-z8 "^Recording track · "
+expect 37-dark-z8 "^Ready for offline"
+expect 37-dark-z8 "$ROUTE_FROM → $ROUTE_TO|^Flight from"
+check_theme 37-dark-z8 "$(panel_top 37-dark-z8)" dark
+# Tracking went on: the same service and notification, and the track kept its points.
+wait_state dumpsys-37-dark-services service_state foreground-location 1
+wait_state dumpsys-37-dark-notification flight_notifications 1 5
+now=$(read_number 37-dark-z8 "^Recording track · ([0-9,]+) points?$")
+echo "track points: $points before the switch, $now after"
+[ "${now//,/}" -ge "${points//,/}" ] || fail "the track lost points when the theme changed ($points, then $now)"
+ui 37-dark-menu-check
+tap 37-dark-menu-check "^More options$"
+wait_for 37-dark-menu "^Map theme$" 10
+shot 37-dark-menu
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+
+echo "== Map theme: System follows the phone's dark mode"
+pick_theme 38-to-system "^System"
+ui 38-system-day
+shot 38-system-day
+check_theme 38-system-day "$(panel_top 38-system-day)" light
+adb shell cmd uimode night yes
+sleep 3
+wait_for 38-system-night "^Recording track · " 20
+sleep 5 # the activity is recreated: the style loads, with its tiles and labels
+ui 38-system-night
+shot 38-system-night
+no_crash "system dark mode"
+check_theme 38-system-night "$(panel_top 38-system-night)" dark
+wait_state dumpsys-38-services service_state foreground-location 1
+wait_state dumpsys-38-notification flight_notifications 1 5
+now=$(read_number 38-system-night "^Recording track · ([0-9,]+) points?$")
+[ "${now//,/}" -ge "${points//,/}" ] || fail "the track lost points when the phone went dark ($points, then $now)"
+
+echo "== The flight's summary in the dark"
+tap 38-system-night "^Stop tracking$"
+wait_for 39-summary-dark "^Flight summary$" 15
+sleep 3 # the map's fit animation
+shot 39-summary-dark
+read -r lum route left right <<< "$(map_stats 39-summary-dark 100000)"
+echo "summary in the dark: mean luminance $lum, route $route pixels, $(python3 -I "$SCRIPTS/dot_colour.py" "$OUT/39-summary-dark.png" 5aa0f0 12) track pixels"
+holds "$lum" "<" 0.08 || fail "the summary isn't dark (mean luminance $lum; 39-summary-dark.png)"
+[ "$route" -ge 50 ] || fail "the summary map has no route ($route pixels; 39-summary-dark.png)"
+adb shell input keyevent KEYCODE_BACK
+wait_for 39-main-dark "^Start tracking$" 15
+adb shell cmd uimode night no
+sleep 3
+wait_for 39-main-day "^Start tracking$" 20
+sleep 4
+shot 39-main-day
+read -r lum route left right <<< "$(map_stats 39-main-day "$(panel_top 39-main-day)")"
+echo "back to the phone's light mode: mean luminance $lum"
+holds "$lum" ">" 0.4 || fail "the map didn't follow the phone back to light (mean luminance $lum; 39-main-day.png)"
+no_crash "dark theme"
+ui 25-back
 
 echo "== Flight number: BA117"
 FLIGHT_FIELD="^Flight number \(optional\)$|^Such as BA117$"
